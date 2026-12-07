@@ -20,4 +20,11 @@ docs/*.html
 inst/doc
 docs
 
+# Local launches and secrets
+/results/
+.env
+.env.*
+*.Rcheck/
+*.tar.gz
+
 /data-raw
