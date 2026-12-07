@@ -59,100 +59,61 @@ clean_text <- function(x) {
 #' Парсинг дат из различных форматов
 #' @noRd
 parse_date_robust <- function(x) {
-  if (is.null(x) || length(x) == 0) return(as.POSIXct(NA, tz = "UTC"))
-  x <- as.character(x)
-  x <- stringr::str_trunc(x, 100)
-  x <- stringr::str_squish(x)
-  n <- length(x)
-  result <- as.POSIXct(rep(NA_real_, n), origin = "1970-01-01", tz = "UTC")
-  pending <- is.na(result) & !is.na(x) & stringr::str_length(x) > 0
-  
-  if (any(pending)) {
-    iso <- stringr::str_extract(x[pending], "\\d{4}-\\d{2}-\\d{2}")
-    parsed <- as.POSIXct(iso, format = "%Y-%m-%d", tz = "UTC")
-    idx <- which(pending)
-    ok <- !is.na(parsed)
-    result[idx[ok]] <- parsed[ok]
-    pending[idx[ok]] <- FALSE
+  if (inherits(x, "POSIXt") || inherits(x, "Date")) return(as.POSIXct(x, tz = "UTC"))
+  previous_locale <- Sys.getlocale("LC_TIME")
+  on.exit(Sys.setlocale("LC_TIME", previous_locale), add = TRUE)
+  Sys.setlocale("LC_TIME", "C")
+  x <- trimws(as.character(x))
+  result <- as.POSIXct(rep(NA_real_, length(x)), origin = "1970-01-01", tz = "UTC")
+  # Explicit formats; never interpret an ambiguous numeric day/month by guesswork.
+  x <- sub("^(Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\\s+", "", x)
+  x <- sub("\\s+(GMT|UTC)$", " +0000", x, ignore.case = TRUE)
+  patterns <- list(
+    c("^\\d{4}-\\d{2}-\\d{2}$", "%Y-%m-%d"),
+    c("^\\d{8}T\\d{6}Z?$", "%Y%m%dT%H%M%S"),
+    c("^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}", "%Y-%m-%d %H:%M:%OS"),
+    c("^\\d{1,2} [A-Za-z]{3} \\d{4} \\d{2}:\\d{2}:\\d{2}", "%d %b %Y %H:%M:%S"),
+    c("^[A-Za-z]+ \\d{1,2}, \\d{4}$", "%B %d, %Y"),
+    c("^\\d{1,2} [A-Za-z]+ \\d{4}$", "%d %B %Y")
+  )
+  for (p in patterns) {
+    i <- which(is.na(result) & !is.na(x) & grepl(p[1], x, perl = TRUE))
+    if (!length(i)) next
+    v <- x[i]
+    if (p[2] == "%Y-%m-%d %H:%M:%OS") v <- sub("T", " ", v, fixed = TRUE)
+    # Handle explicit UTC offsets before falling back to calendar-day precision.
+    v <- sub("Z$", " +0000", v)
+    v <- sub("([+-]\\d{2}):(\\d{2})$", "\\1\\2", v)
+    v <- sub("([0-9])([+-]\\d{4})$", "\\1 \\2", v)
+    offset <- grepl(" [+-]\\d{4}$", v)
+    if (any(offset) && grepl("%H", p[2], fixed = TRUE) && p[2] != "%Y%m%dT%H%M%S") {
+      result[i[offset]] <- as.POSIXct(strptime(v[offset], paste(p[2], "%z"), tz = "UTC"))
+    }
+    if (any(!offset)) result[i[!offset]] <- as.POSIXct(strptime(v[!offset], p[2], tz = "UTC"))
+    if (p[2] == "%Y%m%dT%H%M%S") result[i] <- as.POSIXct(strptime(x[i], p[2], tz = "UTC"))
   }
-  
-  if (any(pending)) {
-    gdelt <- stringr::str_extract(x[pending], "\\d{8}T\\d{6}Z?")
-    parsed <- as.POSIXct(gdelt, format = "%Y%m%dT%H%M%S", tz = "UTC")
-    idx <- which(pending)
-    ok <- !is.na(parsed)
-    result[idx[ok]] <- parsed[ok]
-    pending[idx[ok]] <- FALSE
-  }
-  
-  if (any(pending)) {
-    rfc <- x[pending]
-    cleaned <- stringr::str_replace(rfc, "^[A-Za-z]{3},?\\s+", "")
-    cleaned <- stringr::str_replace(cleaned, "\\s+[+-]\\d{4}\\s*$", "")
-    cleaned <- stringr::str_replace(cleaned, "\\s+(GMT|UTC|EST|EDT|CST|PST|PDT|CEST|BST)\\s*$", "")
-    parsed <- as.POSIXct(stringr::str_squish(cleaned), format = "%d %b %Y %H:%M:%S", tz = "UTC")
-    idx <- which(pending)
-    ok <- !is.na(parsed)
-    result[idx[ok]] <- parsed[ok]
-    pending[idx[ok]] <- FALSE
-  }
-  
-  if (any(pending)) {
-    parsed <- as.POSIXct(x[pending], format = "%b %d, %Y", tz = "UTC")
-    idx <- which(pending)
-    ok <- !is.na(parsed)
-    result[idx[ok]] <- parsed[ok]
-    pending[idx[ok]] <- FALSE
-    parsed <- as.POSIXct(x[pending], format = "%B %d, %Y", tz = "UTC")
-    idx <- which(pending)
-    ok <- !is.na(parsed)
-    result[idx[ok]] <- parsed[ok]
-    pending[idx[ok]] <- FALSE
-  }
-  
-  if (any(pending)) {
-    parsed <- as.POSIXct(x[pending], format = "%d/%m/%Y", tz = "UTC")
-    idx <- which(pending)
-    ok <- !is.na(parsed)
-    result[idx[ok]] <- parsed[ok]
-    pending[idx[ok]] <- FALSE
-  }
-  
-  if (any(pending)) {
-    lub_parsed <- tryCatch({
-      lubridate::parse_date_time(
-        x[pending],
-        orders = c("ymd", "Ymd", "dmy", "mdy", "ymd HMS", "dmy HMS"),
-        quiet = TRUE, tz = "UTC"
-      )
-    }, error = function(e) as.POSIXct(rep(NA, sum(pending)), tz = "UTC"),
-    warning = function(w) as.POSIXct(rep(NA, sum(pending)), tz = "UTC"))
-    idx <- which(pending)
-    ok <- !is.na(lub_parsed)
-    result[idx[ok]] <- lub_parsed[ok]
-  }
-  
   result
+}
+
+#' Read the first available nonempty date field, row by row.
+#' @noRd
+first_available_col <- function(df, columns) {
+  out <- rep(NA_character_, nrow(df))
+  for (nm in intersect(columns, names(df))) {
+    v <- as.character(df[[nm]])
+    take <- (is.na(out) | !nzchar(out)) & !is.na(v) & nzchar(trimws(v))
+    out[take] <- v[take]
+  }
+  out
 }
 
 #' Извлечение даты из URL
 #' @noRd
 extract_date_from_url <- function(urls) {
-  if (is.null(urls) || length(urls) == 0) return(as.POSIXct(NA, tz = "UTC"))
-  urls <- as.character(urls)
-  d1 <- stringr::str_extract(urls, "\\d{4}[/\\-]\\d{2}[/\\-]\\d{2}")
-  r1 <- as.POSIXct(stringr::str_replace_all(d1, "/", "-"), format = "%Y-%m-%d", tz = "UTC")
-  d2 <- stringr::str_extract(urls, "\\d{8}")
-  r2 <- as.POSIXct(d2, format = "%Y%m%d", tz = "UTC")
-  d3 <- stringr::str_extract(urls, "\\d{4}[/\\-]\\d{2}(?![/\\-]\\d)")
-  r3 <- as.POSIXct(paste0(stringr::str_replace_all(d3, "/", "-"), "-01"),
-                   format = "%Y-%m-%d", tz = "UTC")
-  result <- r1
-  na_mask <- is.na(result) & !is.na(r2)
-  result[na_mask] <- r2[na_mask]
-  na_mask <- is.na(result) & !is.na(r3)
-  result[na_mask] <- r3[na_mask]
-  result
+  urls <- sub("[?#].*$", "", as.character(urls))
+  # Only an explicit calendar path is accepted; no arbitrary 8-digit identifiers.
+  day <- stringr::str_extract(urls, "(?<=/)(?:19|20)\\d{2}[-/]\\d{2}[-/]\\d{2}(?=[/._-]|$)")
+  as.POSIXct(gsub("/", "-", day, fixed = TRUE), format = "%Y-%m-%d", tz = "UTC")
 }
 
 #' MD5-хэш заголовка для дедупликации
@@ -227,20 +188,18 @@ empty_corpus <- function() {
     raw_source      = character(),
     source_type     = character(),
     query_pattern   = character(),
-    category        = character(),
     title           = character(),
     source_url      = character(),
-    published_date  = as.POSIXct(character()),
+    published_date  = character(),
     description     = character(),
-    snapshot_date   = as.Date(character()),
-    title_hash      = character()
+    snapshot_date   = as.Date(character())
   )
 }
 
 #' Загрузчик RSS
 #' @noRd
 load_rss <- function(path_in) {
-  files <- fs::dir_ls(fs::path(path_in, "rss"), regexp = "\\.rds$")
+  files <- if (dir.exists(file.path(path_in, "rss"))) fs::dir_ls(fs::path(path_in, "rss"), regexp = "\\.rds$") else character()
 if (length(files) == 0) {
   cli::cli_alert_warning("RSS: файлы не найдены")
   return(empty_corpus())
@@ -250,15 +209,13 @@ cli::cli_alert_info("RSS: найдено {length(files)} файлов")
 all_rss <- purrr::map_dfr(files, ~ {
   df <- readr::read_rds(.x)
   url_col <- if ("url" %in% names(df)) "url" else "link"
-  date_col <- if ("pub_date" %in% names(df)) "pub_date" else
-    if ("item_pubDate" %in% names(df)) "item_pubDate" else "pub_date"
   tibble::tibble(
     raw_source      = "RSS",
-    source_type     = safe_col(df, "source_feed"),
+    source_type     = first_available_col(df, c("feed_source", "source_feed", "feed_name")),
     query_pattern   = NA_character_,
     title           = safe_col(df, "title"),
     source_url      = safe_col(df, url_col),
-    published_date  = safe_col(df, date_col),
+    published_date  = first_available_col(df, c("pub_date", "item_pubDate", "item_pub_date", "item_published", "published", "pubDate", "dc:date")),
     description     = safe_col(df, "description"),
     snapshot_date   = as.Date(safe_col(df, "snapshot_date"))
   )
@@ -278,7 +235,7 @@ all_rss
 #' Загрузчик GDELT
 #' @noRd
 load_gdelt <- function(path_in) {
-  files <- fs::dir_ls(fs::path(path_in, "gdelt"), regexp = "\\.rds$")
+  files <- if (dir.exists(file.path(path_in, "gdelt"))) fs::dir_ls(fs::path(path_in, "gdelt"), regexp = "\\.rds$") else character()
 if (length(files) == 0) {
   cli::cli_alert_warning("GDELT: файлы не найдены")
   return(empty_corpus())
@@ -289,7 +246,7 @@ all_gdelt <- purrr::map_dfr(files, ~ {
   df <- readr::read_rds(.x)
   tibble::tibble(
     raw_source      = "GDELT",
-    source_type     = safe_col(df, "source"),
+    source_type     = first_available_col(df, c("feed_source", "source")),
     query_pattern   = safe_col(df, "query"),
     title           = safe_col(df, "title"),
     source_url      = safe_col(df, "url"),
@@ -314,7 +271,7 @@ all_gdelt
 #' Загрузчик CISA
 #' @noRd
 load_cisa <- function(path_in) {
-  files <- fs::dir_ls(fs::path(path_in, "cisa"), regexp = "\\.rds$")
+  files <- if (dir.exists(file.path(path_in, "cisa"))) fs::dir_ls(fs::path(path_in, "cisa"), regexp = "\\.rds$") else character()
 if (length(files) == 0) {
   cli::cli_alert_warning("CISA: файлы не найдены в {path_in}/cisa")
   return(empty_corpus())
@@ -330,7 +287,7 @@ all_cisa <- purrr::map_dfr(files, ~ {
     query_pattern   = NA_character_,
     title           = safe_col(df, "title"),
     source_url      = safe_col(df, "url"),
-    published_date  = safe_col(df, "pub_date"),
+    published_date  = first_available_col(df, c("pub_date", "item_pubDate", "item_pub_date", "item_published", "published", "pubDate", "dc:date")),
     description     = safe_col(df, "description"),
     snapshot_date   = as.Date(safe_col(df, "snapshot"))
   )
@@ -345,7 +302,7 @@ all_cisa
 #' Загрузчик NASA
 #' @noRd
 load_nasa <- function(path_in) {
-  files <- fs::dir_ls(fs::path(path_in, "nasa"), regexp = "\\.rds$")
+  files <- if (dir.exists(file.path(path_in, "nasa"))) fs::dir_ls(fs::path(path_in, "nasa"), regexp = "\\.rds$") else character()
 if (length(files) == 0) {
   cli::cli_alert_warning("NASA: файлы не найдены в {path_in}/nasa")
   return(empty_corpus())
@@ -361,7 +318,7 @@ all_nasa <- purrr::map_dfr(files, ~ {
     query_pattern   = NA_character_,
     title           = safe_col(df, "title"),
     source_url      = safe_col(df, "url"),
-    published_date  = safe_col(df, "pub_date"),
+    published_date  = first_available_col(df, c("pub_date", "item_pubDate", "item_pub_date", "item_published", "published", "pubDate", "dc:date")),
     description     = safe_col(df, "description"),
     snapshot_date   = as.Date(safe_col(df, "snapshot"))
   )
@@ -425,7 +382,14 @@ parse_and_clean <- function(path_in = file.path(tempdir(), "spacecyber_raw"),
   # Шаг 3. Парсинг дат
   cli::cli_h2("3. Парсинг дат")
   corpus <- corpus |>
-    dplyr::mutate(published_date = parse_date_robust(published_date))
+    dplyr::mutate(
+      published_date = parse_date_robust(published_date),
+      date_basis = dplyr::case_when(
+        is.na(published_date) ~ "unknown",
+        raw_source == "GDELT" ~ "gdelt_seen",
+        TRUE ~ "feed_date"
+      )
+    )
   
   na_dates <- corpus |> dplyr::filter(is.na(published_date) & !is.na(title))
   if (nrow(na_dates) > 0) {
@@ -437,12 +401,15 @@ parse_and_clean <- function(path_in = file.path(tempdir(), "spacecyber_raw"),
   n_before_na <- sum(is.na(corpus$published_date))
   corpus <- corpus |>
     dplyr::mutate(
-      published_date = dplyr::if_else(
-        is.na(published_date),
-        extract_date_from_url(source_url),
-        published_date
-      )
+      url_date = extract_date_from_url(source_url),
+      date_basis = dplyr::if_else(is.na(published_date) & !is.na(url_date), "url_inferred", date_basis),
+      published_date = dplyr::coalesce(published_date, url_date)
     )
+  corpus$url_date <- NULL
+  invalid_date <- !is.na(corpus$published_date) & !is.na(corpus$snapshot_date) &
+    as.Date(corpus$published_date, tz = "UTC") > corpus$snapshot_date
+  corpus$published_date[invalid_date] <- NA
+  corpus$date_basis[invalid_date] <- "unknown"
   n_after_na <- sum(is.na(corpus$published_date))
   cli::cli_alert_success("Восстановлено дат из URL: {n_before_na - n_after_na}")
   cli::cli_alert_info("Осталось NA дат: {n_after_na}/{nrow(corpus)} ({round(100*n_after_na/nrow(corpus),1)}%)")
@@ -473,7 +440,7 @@ parse_and_clean <- function(path_in = file.path(tempdir(), "spacecyber_raw"),
   initial_count <- nrow(corpus)
   corpus <- corpus |>
     dplyr::filter(
-      !is.na(source_url),
+      !is.na(source_url), nzchar(source_url),
       !is.na(title),
       stringr::str_length(title) > 5,
       !stringr::str_detect(source_url, stringr::regex("example\\.com|test\\.com|localhost", ignore_case = TRUE))
@@ -486,9 +453,7 @@ parse_and_clean <- function(path_in = file.path(tempdir(), "spacecyber_raw"),
   corpus <- corpus |> dplyr::distinct(source_url, .keep_all = TRUE)
   cli::cli_alert_success("Дубликатов по URL (между источниками): {n_before_url - nrow(corpus)}")
   
-  n_before_hash <- nrow(corpus)
-  corpus <- corpus |> dplyr::distinct(title_hash, snapshot_date, .keep_all = TRUE)
-  cli::cli_alert_success("Семантических дубликатов: {n_before_hash - nrow(corpus)}")
+  # Preserve distinct URLs: identical headlines are not necessarily duplicate publications.
   
   # Шаг 8. Сортировка
   corpus <- corpus |> dplyr::arrange(dplyr::desc(published_date), raw_source)
@@ -509,6 +474,10 @@ parse_and_clean <- function(path_in = file.path(tempdir(), "spacecyber_raw"),
     cli::cli_alert_success("Parquet -> {parquet_path}")
   }
   
+  con <- DBI::dbConnect(RSQLite::SQLite(), file.path(path_out, "corpus_mentions_v1.sqlite"))
+  tryCatch(DBI::dbWriteTable(con, "corpus_mentions", as.data.frame(corpus), overwrite = TRUE),
+           finally = DBI::dbDisconnect(con))
+
   # Шаг 10. Финальная сводка
   cli::cli_h1("Сводка по источникам")
   by_source <- corpus |>

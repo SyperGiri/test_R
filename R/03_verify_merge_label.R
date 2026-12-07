@@ -133,124 +133,90 @@ TARGET_CATEGORIES <- list(
 # Внутренние функции классификации (не экспортируются)
 # --------------------------------------------------------------------------
 
-#' Извлечение цели из текста
+# Rules distinguish thematic relevance, evidence level and classification completeness.
+space_signal <- "\\b(satellites?|spacecraft|space station|space systems?|space sector|space industr(?:y|ies)|ground stations?|earth stations?|mission control|satcom|gnss|gps|glonass|beidou|starlink|viasat|inmarsat|iridium|intelsat|oneweb|spacex|nasa|roscosmos|esa|jaxa|isro|спутник[а-яё]*|космическ[а-яё]*|глонасс)\\b"
+cyber_signal <- "\\b(cyber[ -]?(attacks?|incidents?|intrusions?|security|espionage|threats?)|hacked|hacking|hackers?|ransomware|malware|phishing|breach(?:es|ed)?|unauthori[sz]ed access|data leaks?|exfiltration|ddos|denial of service|jamming|spoofing|signal interference|signal disruption|vulnerabilit(?:y|ies)|cve-\\d{4}-\\d+|кибератак[а-яё]*|киберинцидент[а-яё]*|взлом[а-яё]*|глушени[а-яё]*|спуфинг[а-яё]*)\\b"
+rule_detect <- function(x, pattern) stringr::str_detect(x, stringr::regex(pattern, ignore_case = TRUE))
+
 #' @noRd
 extract_target <- function(text) {
-  if (is.na(text) || stringr::str_length(text) == 0) return("Unknown")
-  text <- stringr::str_to_upper(text)
-  matches <- stringr::str_extract_all(
-    text,
-    stringr::str_c("\\b", stringr::str_to_upper(TARGETS_DICT), "\\b", collapse = "|")
-  )[[1]]
-  if (length(matches) == 0) return("Unknown")
-  paste(unique(matches), collapse = ", ")
+  # Specific names only; generic nouns and countries are not identified victims.
+  names <- c("Viasat", "Starlink", "Iridium", "Inmarsat", "Intelsat", "OneWeb",
+             "GPS", "GLONASS", "Galileo", "BeiDou", "GNSS", "SpaceX", "Thales",
+             "Airbus", "Boeing", "Lockheed", "Northrop", "NASA", "Roscosmos",
+             "ESA", "ISRO", "CNSA", "JAXA", "Raytheon", "L3Harris", "Arianespace",
+             "Blue Origin", "Orion", "JWST", "Hubble", "Artemis", "ISS")
+  matched <- names[vapply(names, function(n) rule_detect(text, paste0("\\b", n, "\\b")), logical(1))]
+  if (length(matched) == 1L) toupper(matched) else "Unknown"
 }
 
-#' Категоризация цели по таксономии
 #' @noRd
 categorize_target <- function(text) {
   if (is.na(text) || text == "Unknown") return("Неизвестно")
-  text_upper <- stringr::str_to_upper(text)
   for (cat_name in names(TARGET_CATEGORIES)) {
-    patterns <- stringr::str_c("\\b", stringr::str_to_upper(TARGET_CATEGORIES[[cat_name]]), "\\b", collapse = "|")
-    if (stringr::str_detect(text_upper, patterns)) {
-      return(cat_name)
-    }
+    if (toupper(text) %in% toupper(TARGET_CATEGORIES[[cat_name]])) return(cat_name)
   }
-  "Другое"
+  "Неизвестно"
 }
 
-#' Классификация вектора атаки
 #' @noRd
 classify_vector <- function(text) {
-  if (is.na(text) || stringr::str_length(text) == 0) return("Unclassified")
-  text <- stringr::str_to_lower(text)
-  
-  if (stringr::str_detect(text, "jam|spoof|interfer|electronic warfare|signal loss|gnss disruption|gps disruption")) {
-    return("Electronic Warfare (Jamming/Spoofing)")
-  }
-  if (stringr::str_detect(text, "hack|breach|ransom|malware|phish|cyberattack|cyber.?attack|intrusion|ddos|deface|exploit|compromise")) {
-    return("Cyber Intrusion")
-  }
-  if (stringr::str_detect(text, "supply.?chain|vendor|backdoor|third.?party|trojan|counterfeit")) {
-    return("Supply Chain Compromise")
-  }
-  if (stringr::str_detect(text, "disrupt|denial|outage|service.?down|blocked|access.?denied|offline|failure|malfunction")) {
-    return("Service Disruption / DoS")
-  }
-  if (stringr::str_detect(text, "leak|exfiltrat|disclosure|unauthorized.?access|data.?breach")) {
-    return("Data Exfiltration")
-  }
-  if (stringr::str_detect(text, "insider|employee.?threat|credential|password|privilege")) {
-    return("Insider Threat / Credential Compromise")
-  }
-  if (stringr::str_detect(text, "debris|collision|kinetic|asat|anti.?satellite")) {
-    return("Kinetic/Physical (Out of Scope)")
-  }
-  if (stringr::str_detect(text, "vulnerab|cve|zero.?day|patch|exploit")) {
-    return("Vulnerability Disclosure")
-  }
-  if (stringr::str_detect(text, "attack|strike|threat|incident")) {
-    return("Cyber Attack (General)")
-  }
-  if (stringr::str_detect(text, "security|cyber.?threat|cyber.?risk|concern|issue|problem|risk|danger|hazard")) {
-    return("Security Incident (General)")
-  }
-  if (stringr::str_detect(text, "alert|warning|advisory|notice")) {
-    return("Security Advisory")
-  }
-  if (stringr::str_detect(text, "report|suspect|allege|claim|announce")) {
-    return("Reported Incident")
-  }
-  "Unclassified"
+  patterns <- c(
+    "Electronic Warfare (Jamming/Spoofing)" = "\\b(jamming|spoofing|signal interference|глушени[а-яё]*|спуфинг[а-яё]*)\\b",
+    "Service Disruption / DoS" = "\\b(ddos|denial of service)\\b",
+    "Data Exfiltration" = "\\b(exfiltration|data leaks?)\\b",
+    "Insider Threat / Credential Compromise" = "\\b(insider threat|credential (theft|compromise)|stolen credentials|phishing)\\b",
+    "Supply Chain Compromise" = "\\b(supply chain (attack|compromise)|compromised vendor)\\b",
+    "Cyber Intrusion" = "\\b(hacked|hacking|ransomware|malware|breach(?:es|ed)?|unauthori[sz]ed access|cyber intrusion|взлом[а-яё]*)\\b",
+    "Vulnerability Disclosure" = "\\b(vulnerabilit(?:y|ies)|cve-\\d{4}-\\d+)\\b",
+    "Cyber Attack (General)" = "\\b(cyber[ -]?(attack|incident|espionage|threat)s?|кибератак[а-яё]*|киберинцидент[а-яё]*)\\b"
+  )
+  hit <- names(patterns)[vapply(patterns, function(p) rule_detect(text, p), logical(1))]
+  if (length(hit)) hit[1] else "Unclassified"
 }
 
-#' Классификация сегмента космической системы
 #' @noRd
 classify_segment <- function(text, target) {
-  if (is.na(text) || stringr::str_length(text) == 0) return("Unknown Segment")
-  text   <- stringr::str_to_lower(text)
-  target <- stringr::str_to_lower(target)
-  combined <- paste(text, target)
-  
-  maritime_terms <- "\\b(?:maritime|ships?|shipping|vessels?|seaports?|naval|oceans?|sea)\\b"
-  if (stringr::str_detect(combined, maritime_terms)) {
-    return("Maritime Segment")
-  }
-  if (stringr::str_detect(combined, "aviation|aircraft|plane|flight|airport|airline")) {
-    return("Aviation Segment")
-  }
-  if (stringr::str_detect(combined, "ground|earth station|control center|control system|mission control|network|server|data center|telecom|operator|provider|isp|infrastructure")) {
-    return("Ground Segment")
-  }
-  if (stringr::str_detect(combined, "user|terminal|receiver|customer|subscriber|handset|device|modem|client")) {
-    return("User Segment")
-  }
-  if (stringr::str_detect(combined, "satellite|spacecraft|orbit|payload|transponder|uplink|downlink|iridium|intelsat|ses|oneweb|viasat|inmarsat|starlink|space")) {
-    return("Space Segment")
-  }
-  if (stringr::str_detect(combined, "supply|vendor|manufacturer|component|firmware|hardware")) {
-    return("Supply Chain")
-  }
-  if (stringr::str_detect(combined, "military|defense|army|navy|air force|marines|weapon")) {
-    return("Military Segment")
-  }
-  if (stringr::str_detect(combined, "government|ministry|agency|department|official")) {
-    return("Government Segment")
-  }
-  if (stringr::str_detect(target, "ukraine|russia|china|iran|military|defense|government|nato|europe|asia|africa|america")) {
-    if (stringr::str_detect(combined, "satellite|space|gps|gnss")) {
-      return("Space Segment (Targeted)")
-    }
-    if (stringr::str_detect(combined, "ground|network|infrastructure")) {
-      return("Ground Segment (Targeted)")
-    }
-    if (stringr::str_detect(combined, "aviation|aircraft|flight")) {
-      return("Aviation Segment (Targeted)")
-    }
-    return("Unknown Segment (Geopolitical Target)")
-  }
-  "Unknown Segment"
+  # Broad sector words alone are insufficient. Multiple plausible segments stay unknown.
+  patterns <- c(
+    "Maritime Segment" = "\\b(maritime|ships?|vessels?|shipping)\\b",
+    "Aviation Segment" = "\\b(aviation|aircraft|airlines?|airports?)\\b",
+    "Ground Segment" = "\\b(ground stations?|earth stations?|mission control|satellite control cent(?:er|re)s?)\\b",
+    "User Segment" = "\\b(user terminals?|satellite terminals?|gnss receivers?|gps receivers?)\\b",
+    "Space Segment" = "\\b(spacecraft|satellite payloads?|onboard|in orbit|transponders?)\\b",
+    "Supply Chain" = "\\b(supply chain (attack|compromise)|compromised vendor)\\b"
+  )
+  hit <- names(patterns)[vapply(patterns, function(p) rule_detect(text, p), logical(1))]
+  if (length(hit) == 1L) hit else "Unknown Segment"
+}
+
+#' @noRd
+classify_publication <- function(title, description, full_text = NA_character_) {
+  short <- paste(ifelse(is.na(title), "", title), ifelse(is.na(description), "", description))
+  full <- ifelse(is.na(full_text), "", full_text)
+  # Prefer headline/abstract. Otherwise use sentences that contain BOTH signals.
+  pieces <- c(short, unlist(strsplit(full, "(?<=[.!?;])\\s+", perl = TRUE)))
+  matches <- rule_detect(pieces, space_signal) & rule_detect(pieces, cyber_signal)
+  both <- any(matches)
+  evidence <- if (both) pieces[which(matches)[1L]] else short
+  combined <- paste(short, full)
+  space <- rule_detect(combined, space_signal)
+  cyber <- rule_detect(combined, cyber_signal)
+  physical <- rule_detect(short, "\\b(debris|collision|kinetic|anti[ -]?satellite|asat)\\b")
+  kind <- if (both) "CANDIDATE" else if (space || cyber || (is.na(full_text) && nchar(trimws(short)) < 20L)) "REVIEW" else "OUT_OF_SCOPE"
+  if (physical && !cyber) kind <- "OUT_OF_SCOPE"
+  target <- extract_target(evidence)
+  vector <- classify_vector(evidence)
+  event_kind <- if (vector == "Vulnerability Disclosure") "VULNERABILITY" else if (
+    rule_detect(evidence, "\\b(cyber[ -]?(attacks?|incidents?|intrusions?|espionage)|hacked|hacking|ransomware|malware|phishing|breach(?:es|ed)?|unauthori[sz]ed access|data leaks?|exfiltration|ddos|denial of service|jamming|spoofing|signal interference|signal disruption|кибератак[а-яё]*|киберинцидент[а-яё]*|взлом[а-яё]*|глушени[а-яё]*|спуфинг[а-яё]*)\\b")) "EVENT_INDICATION" else "CONTEXT_ONLY"
+  if (kind == "CANDIDATE" && event_kind == "CONTEXT_ONLY") kind <- "REVIEW"
+  segment <- if (both) classify_segment(evidence, target) else "Unknown Segment"
+  if (kind == "OUT_OF_SCOPE" && physical) vector <- "Kinetic/Physical (Out of Scope)"
+  data.frame(target = target, target_category = categorize_target(target),
+             vector = vector, segment = segment, relevance = kind, event_kind = event_kind,
+             evidence_basis = if (both && matches[1]) "metadata" else if (both) "full_text_sentence" else "insufficient",
+             has_cve = rule_detect(evidence, "\\bCVE-\\d{4}-\\d{4,}\\b"),
+             stringsAsFactors = FALSE)
 }
 
 #' Парсинг полного текста с прогресс-баром
@@ -361,257 +327,92 @@ extract_full_text_with_progress <- function(urls, max_length = 5000, timeout = 1
 # Главная функция пайплайна
 # --------------------------------------------------------------------------
 
-#' Верификация и кластеризация инцидентов
+#' Отбор кандидатов и консервативная кластеризация
 #'
-#' Фильтрует шум, классифицирует цели/векторы/сегменты, кластеризует
-#' по (target, year_month, vector) и применяет комбинированную верификацию.
-#'
-#' @param corpus data.frame с колонками \code{title}, \code{description},
-#'   \code{source_url}, \code{published_date}, \code{raw_source},
-#'   \code{source_type}, \code{title_hash}. Обычно результат
-#'   \code{\link{parse_and_clean}}.
-#' @param path_out каталог для сохранения результатов.
-#'   По умолчанию — \code{file.path(tempdir(), "spacecyber_processed")}.
-#' @return list с компонентами \code{verified} (верифицированные инциденты)
-#'   и \code{all_clusters} (все кластеры).
+#' Тематическая релевантность, полнота полей и уровень подтверждения
+#' оцениваются отдельно. Неопределённые записи сохраняются для проверки.
+#' @param corpus Очищенный корпус публикаций.
+#' @param path_out Каталог результатов.
+#' @param fetch_full_text Использовать полные тексты из кеша или сети.
+#' @return list с компонентами verified, all_clusters и publication_review.
 #' @export
-#' @examplesIf interactive()
-#' # После parse_and_clean():
-#' corpus <- parse_and_clean()
-#' result <- verify_merge_label(corpus)
-#' nrow(result$verified)
 verify_merge_label <- function(corpus,
-                               path_out = file.path(tempdir(), "spacecyber_processed")) {
-  if (nrow(corpus) == 0) {
-    cli::cli_abort("Корпус пуст. Сначала запустите parse_and_clean().")
-  }
-  
+    path_out = file.path(tempdir(), "spacecyber_processed"), fetch_full_text = TRUE) {
+  stopifnot(is.data.frame(corpus), nrow(corpus) > 0,
+            !anyNA(corpus$source_url), !anyDuplicated(corpus$source_url))
   dir.create(path_out, recursive = TRUE, showWarnings = FALSE)
-  
-  cli::cli_h1("Комбинированная верификация + категории целей (v15)")
-  
-  # 1. Фильтрация шума
-  cli::cli_h2("1. Фильтрация нерелевантных упоминаний")
-  n_before_noise <- nrow(corpus)
-  corpus <- corpus |>
-    dplyr::filter(!stringr::str_detect(
-      stringr::str_to_lower(title),
-      stringr::str_c(NOISE_PATTERNS, collapse = "|")
-    ))
-  cat(sprintf("  До фильтрации: %d\n", n_before_noise))
-  cat(sprintf("  После фильтрации: %d\n", nrow(corpus)))
-  cat(sprintf("  Удалено шумовых: %d\n\n", n_before_noise - nrow(corpus)))
-  
-  if (nrow(corpus) == 0) {
-    cli::cli_abort("Корпус пуст после фильтрации шума.")
-  }
-  
-  # 2. Этап 1: Первичная классификация (title + description)
-  cli::cli_h2("2. ЭТАП 1: Первичная классификация (title + description)")
-  corpus <- corpus |>
-    dplyr::mutate(
-      rich_text = paste0(
-        dplyr::coalesce(title, ""), " ",
-        dplyr::coalesce(description, "")
-      ) |> stringr::str_squish(),
-      target  = purrr::map_chr(rich_text, extract_target),
-      target_category = purrr::map_chr(target, categorize_target),
-      vector  = purrr::map_chr(rich_text, classify_vector),
-      segment = purrr::map2_chr(rich_text, target, classify_segment)
-    )
-  
-  n_unk_target_1 <- sum(corpus$target == "Unknown")
-  n_unc_vector_1 <- sum(corpus$vector == "Unclassified")
-  n_unk_seg_1    <- sum(stringr::str_detect(corpus$segment, "^Unknown"))
-  cat(sprintf("  Unknown целей: %d (%.1f%%)\n", n_unk_target_1, 100*n_unk_target_1/nrow(corpus)))
-  cat(sprintf("  Unclassified векторов: %d (%.1f%%)\n", n_unc_vector_1, 100*n_unc_vector_1/nrow(corpus)))
-  cat(sprintf("  Unknown сегментов: %d (%.1f%%)\n\n", n_unk_seg_1, 100*n_unk_seg_1/nrow(corpus)))
-  
-  cat("  Распределение по категориям целей:\n")
-  print(corpus |> dplyr::count(target_category, sort = TRUE))
-  cat("\n")
-  
-  # 3. Этап 2: Парсинг полного текста (только для нераспознанных)
-  cli::cli_h2("3. ЭТАП 2: Парсинг полного текста (только для нераспознанных)")
-  idx_unknown <- which(
-    corpus$target == "Unknown" |
-      corpus$vector == "Unclassified" |
-      stringr::str_detect(corpus$segment, "^Unknown")
-  )
-  n_needs_full_text <- length(idx_unknown)
-  cat(sprintf("  Записей для парсинга: %d\n", n_needs_full_text))
-  
-  if (n_needs_full_text > 0) {
-    full_texts <- extract_full_text_with_progress(corpus$source_url[idx_unknown])
-    corpus$full_text <- NA_character_
-    corpus$full_text[idx_unknown] <- full_texts
-    
-    n_extracted <- sum(!is.na(full_texts))
-    cat(sprintf("  Извлечено полных текстов: %d/%d\n\n", n_extracted, n_needs_full_text))
-    
-    cat("  Повторная классификация с полным текстом...\n")
-    corpus <- corpus |>
-      dplyr::mutate(
-        rich_text = paste0(
-          dplyr::coalesce(title, ""), " ",
-          dplyr::coalesce(description, ""), " ",
-          dplyr::coalesce(full_text, "")
-        ) |> stringr::str_squish(),
-        target  = purrr::map_chr(rich_text, extract_target),
-        target_category = purrr::map_chr(target, categorize_target),
-        vector  = purrr::map_chr(rich_text, classify_vector),
-        segment = purrr::map2_chr(rich_text, target, classify_segment)
-      )
-    
-    n_unk_target_2 <- sum(corpus$target == "Unknown")
-    n_unc_vector_2 <- sum(corpus$vector == "Unclassified")
-    n_unk_seg_2    <- sum(stringr::str_detect(corpus$segment, "^Unknown"))
-    cat(sprintf("  После этапа 2:\n"))
-    cat(sprintf("    Unknown целей: %d (%.1f%%) [было %d]\n", n_unk_target_2, 100*n_unk_target_2/nrow(corpus), n_unk_target_1))
-    cat(sprintf("    Unclassified векторов: %d (%.1f%%) [было %d]\n", n_unc_vector_2, 100*n_unc_vector_2/nrow(corpus), n_unc_vector_1))
-    cat(sprintf("    Unknown сегментов: %d (%.1f%%) [было %d]\n\n", n_unk_seg_2, 100*n_unk_seg_2/nrow(corpus), n_unk_seg_1))
-    
-    cat("  Распределение по категориям целей после этапа 2:\n")
-    print(corpus |> dplyr::count(target_category, sort = TRUE))
-    cat("\n")
-  } else {
-    cat("  Все записи распознаны на этапе 1. Парсинг не нужен.\n\n")
-    corpus$full_text <- NA_character_
-  }
-  
-  # 4. Кластеризация по (target, year_month, vector)
-  cli::cli_h2("4. Кластеризация по (Target, Year-Month, Vector)")
-  corpus <- corpus |> dplyr::mutate(year_month = format(published_date, "%Y-%m"))
-  
-  safe_min_date <- function(x) {
-    if (all(is.na(x))) return(as.POSIXct(NA))
-    min(x, na.rm = TRUE)
-  }
-  
-  incidents <- corpus |>
-    dplyr::group_by(target, target_category, year_month, vector) |>
+  n <- nrow(corpus)
+  message("Classifying ", n, " publications; no rows removed.")
+  full <- rep(NA_character_, n)
+  if (fetch_full_text) full <- cached_full_text(corpus$source_url)
+  classified <- dplyr::bind_rows(lapply(seq_len(n), function(i) {
+    classify_publication(corpus$title[i], corpus$description[i], full[i])
+  }))
+  d <- dplyr::bind_cols(corpus, classified)
+  d$year_month <- format(d$published_date, "%Y-%m")
+  d$needs_review <- d$relevance == "REVIEW" | d$target == "Unknown" |
+    d$vector == "Unclassified" | grepl("^Unknown", d$segment) | is.na(d$year_month)
+  d$has_full_text <- !is.na(full) & nzchar(full)
+  d$review_reason <- vapply(seq_len(n), function(i) {
+    reasons <- c(if (d$relevance[i] == "REVIEW") "insufficient_evidence",
+      if (d$relevance[i] == "OUT_OF_SCOPE") "no_automatic_scope_match",
+      if (d$target[i] == "Unknown") "target_unknown",
+      if (d$vector[i] == "Unclassified") "vector_unknown",
+      if (grepl("^Unknown", d$segment[i])) "segment_unknown",
+      if (is.na(d$year_month[i])) "date_unknown")
+    paste(reasons, collapse = ";")
+  }, character(1))
+  d$host <- tolower(sub("^https?://([^/:?#]+).*$", "\\1", d$source_url, ignore.case = TRUE))
+  d$host <- sub("^www\\.", "", d$host)
+  d$has_official <- grepl("(^|\\.)(cisa\\.gov|nasa\\.gov|esa\\.int|jaxa\\.jp|nist\\.gov)$", d$host)
+  d$has_company <- d$target_category == "Компания"
+  # Exact title hash plus a complete compatible key; never group unknown events.
+  d$cluster_guard <- ifelse(d$relevance == "CANDIDATE" & !d$needs_review &
+                              !is.na(d$title_hash) & nzchar(d$title_hash),
+                            paste0("title-", d$title_hash), paste0("url-", seq_len(n)))
+  safe_min <- function(x) if (all(is.na(x))) as.POSIXct(NA_real_, origin = "1970-01-01", tz = "UTC") else min(x, na.rm = TRUE)
+  incidents <- d |>
+    dplyr::group_by(target, target_category, year_month, vector, segment, relevance, event_kind, needs_review, cluster_guard) |>
     dplyr::summarise(
-      n_mentions      = dplyr::n(),
-      n_titles        = dplyr::n_distinct(title_hash),
-      n_sources       = dplyr::n_distinct(source_url),
-      n_source_types  = dplyr::n_distinct(source_type),
-      sources_list    = paste(sort(unique(source_url)), collapse = ", "),
+      n_mentions = dplyr::n(), n_titles = dplyr::n_distinct(title_hash),
+      n_sources = dplyr::n_distinct(source_url),
+      n_domains = dplyr::n_distinct(host),
+      n_source_types = dplyr::n_distinct(source_type, na.rm = TRUE),
+      sources_list = paste(sort(unique(source_url)), collapse = ", "),
       source_types_list = paste(sort(unique(source_type)), collapse = ", "),
-      has_official    = any(raw_source %in% c("CISA", "NASA")),
-      has_cve         = any(stringr::str_detect(rich_text, "CVE-\\d{4}-\\d{4,7}")),
-      has_company     = any(stringr::str_detect(rich_text, "Viasat|Starlink|SpaceX|Boeing|Lockheed|Raytheon|Northrop|Airbus|Thales")),
-      segment         = dplyr::first(segment),
-      titles          = paste(unique(title), collapse = " | "),
-      first_seen      = safe_min_date(published_date),
-      .groups         = "drop"
-    )
-  
-  cat(sprintf("  Всего кластеров: %d\n\n", nrow(incidents)))
-  
-  # 5. Комбинированная верификация
-  cli::cli_h2("5. Комбинированная верификация")
-  cat("  Критерии верификации:\n")
-  cat("    HIGH: официальный источник (CISA/NASA) ИЛИ >=5 URL\n")
-  cat("    MEDIUM: 2-4 URL ИЛИ официальный + 1 URL\n")
-  cat("    LOW: 1 URL + CVE/компании ИЛИ 1 URL + 3+ упоминаний\n")
-  cat("    SINGLE_MULTI_TYPE: 1 URL + 2+ типа источника\n")
-  cat("    SINGLE_SOURCE: всё остальное\n\n")
-  
-  verified_incidents <- incidents |>
+      has_official = any(has_official), has_cve = any(has_cve), has_company = any(has_company),
+      titles = paste(unique(title), collapse = " | "), first_seen = safe_min(published_date),
+      .groups = "drop"
+    ) |>
     dplyr::mutate(
       confidence = dplyr::case_when(
-        has_official & n_sources >= 1 ~ "HIGH",
-        n_sources >= 5 ~ "HIGH",
-        n_sources >= 2 & n_sources < 5 ~ "MEDIUM",
-        has_official & n_sources == 1 ~ "MEDIUM",
-        n_sources == 1 & (has_cve | has_company) ~ "LOW",
-        n_sources == 1 & n_mentions >= 3 ~ "LOW",
-        n_sources == 1 & n_source_types >= 2 ~ "SINGLE_MULTI_TYPE",
-        TRUE ~ "SINGLE_SOURCE"
+        relevance == "OUT_OF_SCOPE" ~ "OUT_OF_SCOPE",
+        relevance == "REVIEW" ~ "REVIEW",
+        has_official & n_domains >= 2L ~ "HIGH",
+        has_official | n_domains >= 2L ~ "MEDIUM",
+        TRUE ~ "LOW"
       ),
-      is_verified = confidence %in% c("HIGH", "MEDIUM", "LOW", "SINGLE_MULTI_TYPE"),
-      status = dplyr::if_else(is_verified, "VERIFIED", "UNVERIFIED")
+      is_verified = relevance == "CANDIDATE",
+      status = dplyr::if_else(is_verified, "CANDIDATE", relevance)
     ) |>
     dplyr::arrange(dplyr::desc(n_sources), dplyr::desc(n_mentions))
-  
-  cat("  Распределение по уровням достоверности:\n")
-  print(verified_incidents |> dplyr::count(confidence, sort = TRUE))
-  
-  final_db <- verified_incidents |>
+  final_db <- incidents |>
     dplyr::filter(is_verified) |>
-    dplyr::select(
-      target, target_category, vector, segment, year_month,
-      n_mentions, n_titles, n_sources, n_source_types,
-      sources_list, source_types_list, first_seen, confidence,
-      has_official, has_cve, has_company
-    )
-  
-  cat(sprintf("\n  Верифицированных инцидентов: %d\n\n", nrow(final_db)))
-  
-  # Сравнение с простой верификацией
-  n_simple_verified <- sum(incidents$n_sources >= 2)
-  n_new_verified <- nrow(final_db)
-  cat(sprintf("  Было (только >=2 URL): %d\n", n_simple_verified))
-  cat(sprintf("  Стало (комбинированная): %d\n", n_new_verified))
-  cat(sprintf("  Прирост: +%d инцидентов (+%.1f%%)\n\n",
-              n_new_verified - n_simple_verified,
-              100 * (n_new_verified - n_simple_verified) / max(1, n_simple_verified)))
-  
-  # 6. Диагностика
-  cli::cli_h2("6. Диагностика и сводка")
-  if (nrow(final_db) > 0) {
-    n_unk_target <- sum(final_db$target == "Unknown")
-    n_unc_vector <- sum(final_db$vector == "Unclassified")
-    n_unk_seg    <- sum(stringr::str_detect(final_db$segment, "^Unknown"))
-    cat(sprintf("  Unknown целей: %d (%.1f%%)\n", n_unk_target, 100*n_unk_target/nrow(final_db)))
-    cat(sprintf("  Unclassified векторов: %d (%.1f%%)\n", n_unc_vector, 100*n_unc_vector/nrow(final_db)))
-    cat(sprintf("  Unknown сегментов: %d (%.1f%%)\n\n", n_unk_seg, 100*n_unk_seg/nrow(final_db)))
-    
-    cat("  Распределение по категориям целей в финальной базе:\n")
-    print(final_db |> dplyr::count(target_category, sort = TRUE))
-    cat("\n")
-    
-    cat("  Топ-5 инцидентов по числу уникальных ссылок:\n")
-    print(
-      final_db |>
-        dplyr::select(target_category, target, vector, segment, year_month, n_sources, confidence) |>
-        dplyr::arrange(dplyr::desc(n_sources)) |>
-        head(5),
-      n = 5, width = Inf
-    )
-    cat("\n  Топ-5 целей (без Unknown):\n")
-    print(final_db |> dplyr::filter(target != "Unknown") |> dplyr::count(target, sort = TRUE) |> head(5))
-    cat(sprintf("  Примечание: %d инцидентов с нераспознанной целью исключены из топа\n", n_unk_target))
-    
-    cat("\n  Распределение по векторам (без Unclassified):\n")
-    print(final_db |> dplyr::filter(vector != "Unclassified") |> dplyr::count(vector, sort = TRUE))
-    cat(sprintf("  Примечание: %d инцидентов без классификации вектора исключены из топа\n", n_unc_vector))
-    
-    cat("\n  Распределение по сегментам (без Unknown):\n")
-    print(final_db |> dplyr::filter(!stringr::str_detect(segment, "^Unknown")) |> dplyr::count(segment, sort = TRUE))
-    cat(sprintf("  Примечание: %d инцидентов с нераспознанным сегментом исключены из топа\n", n_unk_seg))
-    
-    cat("\n  Распределение по уровням достоверности в финальной базе:\n")
-    print(final_db |> dplyr::count(confidence, sort = TRUE))
-    
-    cat("\n  Статистика по признакам качества:\n")
-    cat(sprintf("    С официальным источником (CISA/NASA): %d (%.1f%%)\n",
-                sum(final_db$has_official), 100*sum(final_db$has_official)/nrow(final_db)))
-    cat(sprintf("    С CVE: %d (%.1f%%)\n",
-                sum(final_db$has_cve), 100*sum(final_db$has_cve)/nrow(final_db)))
-    cat(sprintf("    С упоминанием компаний: %d (%.1f%%)\n",
-                sum(final_db$has_company), 100*sum(final_db$has_company)/nrow(final_db)))
-  } else {
-    cat("  Верифицированных инцидентов не найдено.\n")
-  }
-  
-  # 7. Сохранение
-  cli::cli_h2("7. Сохранение результатов")
-  readr::write_rds(verified_incidents, file.path(path_out, "incidents_all_clusters.rds"))
-  cat("  Все кластеры -> incidents_all_clusters.rds\n")
-  readr::write_rds(final_db, file.path(path_out, "incidents_verified_v1.rds"))
-  cat("  Верифицированные -> incidents_verified_v1.rds\n")
-  cat(sprintf("\nПайплайн завершён. Данные в: %s\n", path_out))
-  
-  invisible(list(verified = final_db, all_clusters = verified_incidents))
+    dplyr::select(target, target_category, vector, segment, year_month, n_mentions,
+                  n_titles, n_sources, n_source_types, sources_list, source_types_list,
+                  first_seen, confidence, has_official, has_cve, has_company, n_domains, needs_review, event_kind)
+  # Keep a row for each input URL, but no copyrighted full-text contents.
+  review <- d[, c("source_url", "raw_source", "source_type", "published_date", "target",
+                 "target_category", "vector", "segment", "relevance", "event_kind", "evidence_basis",
+                 "needs_review", "review_reason", "has_full_text", "cluster_guard")]
+  if ("date_basis" %in% names(d)) review$date_basis <- d$date_basis
+  stopifnot(nrow(review) == n, sum(incidents$n_mentions) == n,
+            !anyDuplicated(review$source_url), all(corpus$source_url %in% review$source_url))
+  saveRDS(review, file.path(path_out, "publication_review.rds"))
+  saveRDS(incidents, file.path(path_out, "incidents_all_clusters.rds"))
+  saveRDS(final_db, file.path(path_out, "incidents_verified_v1.rds"))
+  print(table(review$relevance)); print(table(incidents$confidence))
+  message("Candidates (not independently verified): ", nrow(final_db),
+          "; partial candidates: ", sum(final_db$needs_review), "; full texts: ", sum(review$has_full_text))
+  invisible(list(verified = final_db, all_clusters = incidents, publication_review = review))
 }

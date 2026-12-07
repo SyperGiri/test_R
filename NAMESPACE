@@ -69,6 +69,8 @@ importFrom(fs,
 )
 importFrom(ggplot2,
   aes,
+  element_blank,
+  element_line,
   element_rect,
   element_text,
   expansion,

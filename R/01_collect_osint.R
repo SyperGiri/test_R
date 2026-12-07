@@ -4,7 +4,7 @@
 # ============================================================================
 # Источники:
 # 1. RSS: 25 фидов (космос, кибербез, OT/ICS)
-# 2. GDELT: 12 паттернов, диапазон 3 года
+# 2. GDELT: 12 паттернов, диапазон 30 дней
 # 3. CISA: RSS всех advisory + ICS + KEV + HTML пагинация
 # 4. NASA: RSS + HTML пагинация + ESA
 # ============================================================================
@@ -33,25 +33,25 @@
 #' 12 поисковых паттернов для GDELT API
 #'
 #' Вектор строк с булевыми запросами для сбора статей по темам
-#' космической кибербезопасности. Диапазон поиска — 3 года.
+#' космической кибербезопасности. Диапазон поиска — 30 дней.
 #'
 #' @format Character vector длины 12.
 #' @export
 #' @examples
 #' length(spacecyberincidents::SPACE_CYBER_PATTERNS)
 SPACE_CYBER_PATTERNS <- c(
-  "satellite hack OR satellite cyberattack OR satellite breach ",
-  "GPS jamming OR GNSS spoofing OR satellite jamming ",
-  "ground station cyber OR satellite control hack ",
-  "space supply chain OR satellite vendor compromise ",
-  "anti-satellite weapon OR ASAT OR space debris ",
-  "space warfare OR satellite military attack ",
-  "Viasat hack OR Starlink cyber OR satellite disruption ",
-  "space system vulnerability OR satellite malware ",
-  "cyberattack satellite OR satellite data breach ",
-  "satellite network intrusion OR space network hack ",
-  "GNSS interference OR GPS spoofing attack ",
-  "satellite command hijack OR telemetry spoofing "
+  "(satellite OR satcom OR spacecraft) (cyberattack OR hacked OR ransomware OR malware)",
+  "(\"ground station\" OR \"mission control\" OR \"earth station\") (cyberattack OR intrusion OR ransomware)",
+  "(\"KA-SAT\" OR Viasat OR Starlink OR OneWeb) (cyberattack OR hacked OR breach)",
+  "(satellite OR satcom) (\"data breach\" OR \"unauthorized access\" OR \"denial of service\")",
+  "(\"satellite communications\" OR \"satellite network\") (malware OR intrusion OR compromised)",
+  "(NASA OR JAXA OR \"Jet Propulsion Laboratory\" OR ESA) (cyberattack OR hacked OR ransomware)",
+  "(satellite OR spacecraft OR satcom) (\"supply chain attack\" OR \"supply chain compromise\")",
+  "(satellite OR satcom OR \"ground station\") (vulnerability OR CVE)",
+  "(GPS OR GNSS OR GLONASS) (jamming OR spoofing OR interference)",
+  "(satellite OR satcom) (\"signal interference\" OR jamming OR spoofing)",
+  "(satellite OR spacecraft) (\"command injection\" OR \"telemetry spoofing\" OR \"unauthorized commands\")",
+  "(\"space systems\" OR \"space infrastructure\" OR \"satellite operator\") (cyberattack OR \"security breach\" OR espionage)"
 )
 
 #' 25 RSS-фидов для сбора OSINT-данных
@@ -158,7 +158,7 @@ collect_rss <- function(feeds_tbl = RSS_FEEDS,
   log_step("RSS", "start", sprintf("Парсинг %d RSS-фидов", nrow(feeds_tbl)))
   
   parse_feed <- function(url) {
-    res <- purrr::safely(tidyRSS::tidyfeed)(url)
+    res <- purrr::safely(tidyRSS::tidyfeed)(trimws(url))
     if (!is.null(res$error) || is.null(res$result) || nrow(res$result) == 0) {
       return(tibble::tibble(
         title = character(), link = character(),
@@ -175,7 +175,7 @@ collect_rss <- function(feeds_tbl = RSS_FEEDS,
     tibble::tibble(
       title       = get_col(c("item_title", "title")),
       link        = get_col(c("item_link", "link")),
-      pub_date    = get_col(c("item_pubDate", "pubDate", "published", "dc:date")),
+      pub_date    = first_available_col(df, c("item_pubDate", "item_pub_date", "item_published", "pubDate", "published", "dc:date", "pub_date")),
       description = get_col(c("item_description", "description", "summary"))
     )
   }
@@ -204,7 +204,7 @@ collect_rss <- function(feeds_tbl = RSS_FEEDS,
 #' Собрать данные из GDELT Doc API
 #'
 #' Выполняет поиск по паттернам \code{\link{SPACE_CYBER_PATTERNS}}
-#' за последние 3 года.
+#' за последние 30 дней.
 #'
 #' @param patterns character vector поисковых запросов.
 #'   По умолчанию — \code{\link{SPACE_CYBER_PATTERNS}}.
@@ -221,7 +221,7 @@ collect_gdelt <- function(patterns = SPACE_CYBER_PATTERNS,
                           max_records = 100,
                           path_out = file.path(tempdir(), "spacecyber_raw")) {
   log_step("GDELT", "start",
-           sprintf("%d паттернов, диапазон 3 года", length(patterns)))
+           sprintf("%d паттернов, диапазон 30 дней", length(patterns)))
   
   base_url <- "https://api.gdeltproject.org/api/v2/doc/doc"
   
@@ -243,10 +243,11 @@ collect_gdelt <- function(patterns = SPACE_CYBER_PATTERNS,
         httr2::req_url_query(
           query = pattern, mode = "ArtList", format = "json",
           maxrecords = max_records,
-          startdate = format(snapshot_date - lubridate::years(3),
-                             "%Y%m%dT000000Z"),
-          enddate   = format(snapshot_date, "%Y%m%dT235959Z"),
-          sort = "DateDesc"
+          startdatetime = paste0(format(as.Date(snapshot_date) - 30L, "%Y%m%d"), "000000"),
+          enddatetime = if (as.Date(snapshot_date) >= as.Date(Sys.time(), tz = "UTC"))
+            format(Sys.time(), "%Y%m%d%H%M%S", tz = "UTC") else
+            paste0(format(as.Date(snapshot_date), "%Y%m%d"), "235959"),
+          sort = "HybridRel"
         ) |>
         httr2::req_headers(
           `User-Agent` = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0",
@@ -369,9 +370,7 @@ collect_cisa <- function(snapshot_date = Sys.Date(),
       if ("title" %in% names(df)) df$title else NA_character_
     link <- if ("item_link" %in% names(df)) df$item_link else
       if ("link" %in% names(df)) df$link else NA_character_
-    pub_date <- if ("item_pubDate" %in% names(df)) df$item_pubDate else
-      if ("pub_date" %in% names(df)) df$pub_date else
-        if ("pubDate" %in% names(df)) df$pubDate else NA_character_
+    pub_date <- first_available_col(df, c("item_pubDate", "item_pub_date", "item_published", "pub_date", "pubDate", "published", "dc:date"))
     tibble::tibble(
       title    = as.character(title),
       url      = as.character(link),
@@ -381,7 +380,7 @@ collect_cisa <- function(snapshot_date = Sys.Date(),
   }
   
   rss_items <- purrr::map_dfr(cisa_rss_urls, function(u) {
-    res <- purrr::safely(tidyRSS::tidyfeed)(u)$result %||% tibble::tibble()
+    res <- purrr::safely(tidyRSS::tidyfeed)(trimws(u))$result %||% tibble::tibble()
     extract_feed_cols(res, basename(dirname(u)))
   })
   
@@ -510,9 +509,7 @@ collect_nasa <- function(snapshot_date = Sys.Date(),
       if ("title" %in% names(df)) df$title else NA_character_
     link <- if ("item_link" %in% names(df)) df$item_link else
       if ("link" %in% names(df)) df$link else NA_character_
-    pub_date <- if ("item_pubDate" %in% names(df)) df$item_pubDate else
-      if ("pub_date" %in% names(df)) df$pub_date else
-        if ("pubDate" %in% names(df)) df$pubDate else NA_character_
+    pub_date <- first_available_col(df, c("item_pubDate", "item_pub_date", "item_published", "pub_date", "pubDate", "published", "dc:date"))
     tibble::tibble(
       title    = as.character(title),
       url      = as.character(link),
@@ -522,7 +519,7 @@ collect_nasa <- function(snapshot_date = Sys.Date(),
   }
   
   rss_items <- purrr::map_dfr(nasa_rss_urls, function(u) {
-    res <- purrr::safely(tidyRSS::tidyfeed)(u)$result %||% tibble::tibble()
+    res <- purrr::safely(tidyRSS::tidyfeed)(trimws(u))$result %||% tibble::tibble()
     extract_feed_cols(res, basename(dirname(u)))
   })
   
@@ -661,7 +658,7 @@ collect_osint <- function(snapshot_date = Sys.Date(),
                           path_out = file.path(tempdir(), "spacecyber_raw"),
                           max_gdelt_records = 100) {
   log_step("PIPELINE", "start",
-           sprintf("Расширенный срез: %s (диапазон 3 года)", snapshot_date))
+           sprintf("Расширенный срез: %s (диапазон 30 дней)", snapshot_date))
   
   rss_data   <- collect_rss(snapshot_date = snapshot_date, path_out = path_out)
   gdelt_data <- collect_gdelt(snapshot_date = snapshot_date,

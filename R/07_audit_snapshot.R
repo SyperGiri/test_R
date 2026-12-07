@@ -13,7 +13,7 @@
 #'
 #' Инспектирует сохранённый корпус упоминаний и кандидатов в инциденты
 #' без обращения к внешним источникам. Проверяет согласованность форматов
-#' (RDS, CSV, SQLite), покрытие дат по источникам и распределение по месяцам.
+#' (RDS, CSV, SQLite, Parquet), покрытие дат по источникам и распределение по месяцам.
 #'
 #' @param processed_dir каталог с обработанными данными.
 #'   По умолчанию — \code{file.path(tempdir(), "spacecyber_processed")}.
@@ -24,7 +24,7 @@
 #'   \item{single_url}{число кандидатов с единственным источником}
 #'   \item{missing_month}{число кандидатов без месяца публикации}
 #'   \item{out_of_scope}{число кандидатов вне скоупа (Kinetic/Physical)}
-#'   \item{exports}{data.frame со сравнением строк в RDS/CSV/SQLite}
+#'   \item{exports}{data.frame со сравнением строк в RDS/CSV/SQLite/Parquet}
 #'   \item{date_coverage}{data.frame с покрытием дат по источникам}
 #'   \item{publication_months}{data.frame с распределением по месяцам}
 #' }
@@ -66,10 +66,13 @@ audit_snapshot <- function(processed_dir = file.path(tempdir(), "spacecyber_proc
     )$rows
   }
   
+  parquet_path <- file.path(processed_dir, "corpus_mentions_v1.parquet")
+  parquet_rows <- if (file.exists(parquet_path)) nrow(arrow::read_parquet(parquet_path)) else NA_integer_
+
   # Сравнение форматов экспорта
   exports <- data.frame(
-    format = c("RDS", "CSV", "SQLite"),
-    rows = c(nrow(corpus), nrow(csv), sqlite_rows),
+    format = c("RDS", "CSV", "SQLite", "Parquet"),
+    rows = c(nrow(corpus), nrow(csv), sqlite_rows, parquet_rows),
     stringsAsFactors = FALSE
   )
   exports$row_count_status <- ifelse(
@@ -92,7 +95,15 @@ audit_snapshot <- function(processed_dir = file.path(tempdir(), "spacecyber_proc
   month <- as.data.frame(table(candidates$year_month), stringsAsFactors = FALSE)
   names(month) <- c("publication_month", "candidate_count")
   
+  review_path <- file.path(processed_dir, "publication_review.rds")
+  review <- if (file.exists(review_path)) readRDS(review_path) else NULL
+  clusters_path <- file.path(processed_dir, "incidents_all_clusters.rds")
+  clusters <- if (file.exists(clusters_path)) readRDS(clusters_path) else NULL
   list(
+    publication_review = review,
+    all_clusters = clusters,
+    candidates = candidates,
+    date_basis = if ("date_basis" %in% names(corpus)) as.data.frame(table(corpus$date_basis)) else NULL,
     corpus_rows = nrow(corpus),
     candidate_rows = nrow(candidates),
     single_url = sum(candidates$n_sources == 1L, na.rm = TRUE),

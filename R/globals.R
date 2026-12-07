@@ -11,5 +11,6 @@ utils::globalVariables(c(
   "source_types_list", "first_seen", "has_official", "has_cve",
   "has_company", "confidence", "is_verified", "rich_text",
   "full_text", "colour_position", "value_label", "n",
-  "incident_id"
+  "incident_id", "date_basis", "url_date", "relevance", "needs_review",
+  "cluster_guard", "host", "n_domains", "evidence_basis", "has_full_text", "event_kind"
 ))

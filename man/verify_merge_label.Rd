@@ -6,7 +6,8 @@
 \usage{
 verify_merge_label(
   corpus,
-  path_out = file.path(tempdir(), "spacecyber_processed")
+  path_out = file.path(tempdir(), "spacecyber_processed"),
+  fetch_full_text = TRUE
 )
 }
 \arguments{
@@ -15,16 +16,17 @@ verify_merge_label(
 \code{source_type}, \code{title_hash}. Обычно результат
 \code{\link{parse_and_clean}}.}
 
+\item{fetch_full_text}{Использовать тексты из кеша или сети.}
+
 \item{path_out}{каталог для сохранения результатов.
 По умолчанию — \code{file.path(tempdir(), "spacecyber_processed")}.}
 }
 \value{
-list с компонентами \code{verified} (верифицированные инциденты)
+list с компонентами \code{verified} (кандидаты)
 и \code{all_clusters} (все кластеры).
 }
 \description{
-Фильтрует шум, классифицирует цели/векторы/сегменты, кластеризует
-по (target, year_month, vector) и применяет комбинированную верификацию.
+Отбирает тематических кандидатов, разделяет полноту полей и уровень подтверждения, сохраняет все публикации для проверки.
 }
 \examples{
 \dontshow{if (interactive()) withAutoprint(\{ # examplesIf}

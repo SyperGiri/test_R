@@ -18,3 +18,7 @@
 ^scripts$
 ^results$
 ^\.dockerignore$
+
+^start\.bat$
+^update\.bat$
+^QUALITY_TEST\.md$

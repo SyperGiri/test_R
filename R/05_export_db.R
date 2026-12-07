@@ -42,7 +42,7 @@ export_db <- function(path_in = file.path(tempdir(), "spacecyber_processed"),
   }
   
   db <- readr::read_rds(input_file)
-  cli::cli_alert_info("Загружено {nrow(db)} верифицированных инцидентов")
+  cli::cli_alert_info("Загружено {nrow(db)} кандидатов в инциденты")
   
   # 1. Подготовка схемы данных
   cli::cli_h2("1. Нормализация схемы для БД")
@@ -61,14 +61,14 @@ export_db <- function(path_in = file.path(tempdir(), "spacecyber_processed"),
   if (file.exists(db_path)) file.remove(db_path)
   
   con <- DBI::dbConnect(RSQLite::SQLite(), dbname = db_path)
-  DBI::dbWriteTable(con, "incidents", db_sql, overwrite = TRUE)
+  DBI::dbWriteTable(con, "incidents", as.data.frame(db_sql), overwrite = TRUE)
   
   # Таблица источников (нормализация)
   sources_tbl <- db_sql |>
     dplyr::select(incident_id, sources_list, n_sources) |>
     tidyr::separate_rows(sources_list, sep = ", ") |>
     dplyr::distinct()
-  DBI::dbWriteTable(con, "incident_sources", sources_tbl, overwrite = TRUE)
+  DBI::dbWriteTable(con, "incident_sources", as.data.frame(sources_tbl), overwrite = TRUE)
   DBI::dbDisconnect(con)
   
   cli::cli_alert_success("База данных создана: {db_path}")

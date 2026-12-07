@@ -4,11 +4,12 @@ author:
   - Ерхова Анастасия Алексеевна
   - Иванов Данил Александрович
   - Иванова Полина Александровна
-date: "2026"
+date: "2026-01-01"
+date-format: "YYYY"
 lang: ru
 format:
   html:
-    theme: cosmo
+    theme: default
     toc: true
     number-sections: true
     embed-resources: true
@@ -20,25 +21,64 @@ execute:
 
 ```{r}
 #| include: false
-snapshot <- spacecyberincidents::audit_snapshot("../data/processed")
+s <- spacecyberincidents::audit_snapshot("../data/processed")
+candidates <- s$candidates
+review <- s$publication_review
+clusters <- s$all_clusters
+pct <- function(n, total) if (total > 0) sprintf("%.1f%%", 100*n/total) else "—"
+counts <- function(x) as.data.frame(table(x, useNA = "ifany"), stringsAsFactors = FALSE)
+complete <- function(d) !is.na(d$target_category) & !d$target_category %in% c("Неизвестно", "Общий термин") &
+  !is.na(d$vector) & d$vector != "Unclassified" & !is.na(d$segment) & !grepl("^Unknown", d$segment)
 ```
 
 # Основные показатели
 
 | Показатель | Значение |
 |---|---:|
-| Публикаций в корпусе | `r snapshot$corpus_rows` |
-| Кандидатов для экспертной проверки | `r snapshot$candidate_rows` |
-| Кандидатов с одним URL | `r snapshot$single_url` |
-| Неизвестен месяц публикации | `r snapshot$missing_month` |
-| Физические события вне предметной области | `r snapshot$out_of_scope` |
+| Публикаций в корпусе | `r s$corpus_rows` |
+| Автоматически отобранных кандидатов | `r s$candidate_rows` |
+| Кандидатов с одним URL | `r s$single_url` |
+| Неизвестен месяц | `r s$missing_month` |
+| Заполнены цель, вектор и сегмент среди кандидатов | `r pct(sum(complete(candidates)), nrow(candidates))` |
 
-# Распределение по векторам
+```{r}
+if (!is.null(review)) knitr::kable(counts(review$relevance), col.names = c("Статус публикации", "Количество")) else cat("Реестр по URL в этом срезе отсутствует.")
+if (!is.null(clusters)) knitr::kable(counts(clusters$confidence), col.names = c("Статус / оценка кластера", "Количество"))
+```
 
-![Векторы](../output/figures/fig2_vectors.png)
+# Векторы
+
+![Распределение по распознанным векторам](../output/figures/fig2_vectors.png)
 
 # Вывод
 
-Автоматическая классификация сокращает объём материалов для ручного анализа. Для оценки реального количества инцидентов и приоритетов защиты необходима проверка связи события с космической системой, даты и происхождения сведений. Доли категорий характеризуют исследуемый корпус, а не вероятность атаки.
+Автоматический отбор помогает выделить публикации для ручной проверки. Количество кандидатов не является количеством подтверждённых атак. Неопределённые записи остаются в реестре, а доля заполненных полей не заменяет оценку точности. Для оценки рисков требуется проверить предметную связь событий и независимость источников.
 
 [Полный отчёт](report.html)
+
+# Контрольные исторические события
+
+Ниже приведён отдельный справочный набор событий по первичным и официальным источникам. Он не суммируется с автоматически выделенными кандидатами и не используется как оценка точности без независимой разметки. Даты относятся к событиям, а не датам публикаций.
+
+```{r}
+p <- "../data/processed/documented_events.csv"
+if (file.exists(p)) {
+  h <- readr::read_csv(p, show_col_types = FALSE, col_types = readr::cols(.default = readr::col_character()))
+  h$source_url <- paste0("[Источник](", h$source_url, ")")
+  knitr::kable(h[, c("event_date", "target", "scope", "description", "source_url")], col.names = c("Дата события", "Объект", "Область", "Содержание", "Документ"))
+} else cat("Контрольный набор отсутствует в данном запуске.")
+```
+
+# Предварительный аудит прежней выборки
+
+Эта проверка относится к 52 кандидатам предыдущего автоматического отбора. Она проведена по заголовкам и предоставленным фрагментам, а не по полным первоисточникам. Результаты не заменяют экспертную верификацию.
+
+```{r}
+p <- "../data/processed/prior_candidate_screen.csv"
+if (file.exists(p)) {
+  a <- readr::read_csv(p, show_col_types = FALSE)
+  knitr::kable(as.data.frame(table(a$screen_status)), col.names = c("Предварительный статус", "Публикаций"))
+} else cat("Предварительный аудит не приложен.")
+```
+
+EVENT_LEAD — сообщение о возможном событии; HISTORICAL_MENTION — повторное историческое упоминание; CONTEXT — сопутствующий материал; NEGATED — отрицание признака события; REVIEW — требуется проверка. Эти статусы не добавляют записи в число инцидентов.

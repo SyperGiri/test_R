@@ -7,7 +7,7 @@
 #'   distinct n_distinct dense_rank select summarise
 #' @importFrom ggplot2 ggplot aes geom_col geom_text scale_x_date
 #'   scale_y_continuous scale_fill_gradientn labs theme_minimal theme
-#'   element_rect element_text margin expansion
+#'   element_rect element_text margin expansion element_line element_blank
 #' @importFrom stringr str_detect str_wrap
 #' @importFrom scales percent
 #' @importFrom readr read_rds
@@ -79,6 +79,7 @@ save_figure <- function(filename, plot, height, figures_dir) {
 #' Функция для ранжированных столбчатых диаграмм
 #' @noRd
 ranked_bars <- function(data, category, title, subtitle, caption, n_total) {
+  if (!nrow(data)) return(ggplot2::ggplot() + ggplot2::labs(title = title, subtitle = "Нет распознанных записей", caption = caption) + ggplot2::theme_void())
   data <- data |>
     dplyr::arrange(dplyr::desc(n), {{ category }}) |>
     dplyr::mutate(
@@ -104,7 +105,7 @@ ranked_bars <- function(data, category, title, subtitle, caption, n_total) {
       expand = ggplot2::expansion(mult = c(0, 0.25))
     ) +
     ggplot2::labs(title = title, subtitle = subtitle, caption = caption,
-                  x = "Количество инцидентов", y = NULL) +
+                  x = "Количество кандидатов", y = NULL) +
     chart_theme() +
     ggplot2::theme(panel.grid.major.y = element_blank())
 }
@@ -113,7 +114,7 @@ ranked_bars <- function(data, category, title, subtitle, caption, n_total) {
 # Главная функция пайплайна
 # --------------------------------------------------------------------------
 
-#' Разведочный анализ и визуализация верифицированных инцидентов
+#' Разведочный анализ и визуализация кандидатов в инциденты
 #'
 #' Генерирует 4 графика: динамика по месяцам, векторы атак, категории целей,
 #' сегменты космических систем.
@@ -143,7 +144,7 @@ plot_eda <- function(path_in = file.path(tempdir(), "spacecyber_processed"),
     db$target_category <- ifelse(db$target == "Unknown", "Неизвестно", "Другое")
   }
   
-  cli::cli_alert_info("Загружено {nrow(db)} верифицированных инцидентов для анализа")
+  cli::cli_alert_info("Загружено {nrow(db)} кандидатов в инциденты для анализа")
   
   # 0.1. Диагностика нераспознанных значений
   n_total <- nrow(db)
@@ -163,16 +164,16 @@ plot_eda <- function(path_in = file.path(tempdir(), "spacecyber_processed"),
   n_fully_recognized <- sum(db$target_category != "Неизвестно" & 
                               db$vector != "Unclassified" &
                               !stringr::str_detect(db$segment, "^Unknown"))
-  cli::cli_alert_success("Полностью распознанных инцидентов: {n_fully_recognized} ({round(100 * n_fully_recognized / n_total, 1)}%)")
+  cli::cli_alert_success("Кандидатов с заполненными полями цели, вектора и сегмента: {n_fully_recognized} ({round(100 * n_fully_recognized / n_total, 1)}%)")
   
   # 1. Ключевые метрики (KPI)
   cli::cli_h1("Ключевые метрики (для Executive Summary)")
-  cli::cli_alert_info("Всего верифицированных инцидентов: {n_total}")
+  cli::cli_alert_info("Всего кандидатов в инциденты: {n_total}")
   cli::cli_alert_info("Уникальных категорий целей (распознанных): {length(unique(db$target_category[db$target_category != 'Неизвестно']))}")
   cli::cli_alert_info("Уникальных распознанных векторов: {length(unique(db$vector[db$vector != 'Unclassified']))}")
   cli::cli_alert_info("Период наблюдения: {min(db$year_month, na.rm = TRUE)} - {max(db$year_month, na.rm = TRUE)}")
   cli::cli_alert_info("Максимальный медиа-охват одного инцидента: {max(db$n_sources)} источников")
-  cli::cli_alert_success("Доля полностью распознанных инцидентов: {round(100 * n_fully_recognized / n_total, 1)}%")
+  cli::cli_alert_success("Доля заполненных полей среди кандидатов: {round(100 * n_fully_recognized / n_total, 1)}%")
   
   # 1. Динамика по месяцам публикации
   cli::cli_h2("1. Генерация графика: Динамика инцидентов")
@@ -212,10 +213,10 @@ plot_eda <- function(path_in = file.path(tempdir(), "spacecyber_processed"),
       expand = ggplot2::expansion(mult = c(0, 0.16))
     ) +
     ggplot2::labs(
-      title = "1. Динамика инцидентов по месяцам",
-      subtitle = "Верифицированные записи по месяцу публикации в OSINT-корпусе",
-      x = "Дата публикации",
-      y = "Количество инцидентов (шкала √)",
+      title = "1. Кандидаты по месяцам",
+      subtitle = "Кандидаты по месяцу публикации или наблюдения",
+      x = "Дата публикации / наблюдения",
+      y = "Количество кандидатов (шкала √)",
       caption = excluded_caption(n_total - sum(timeline$n), n_total, 
                                  "месяц публикации неизвестен")
     ) +
@@ -225,6 +226,7 @@ plot_eda <- function(path_in = file.path(tempdir(), "spacecyber_processed"),
       panel.grid.major.x = element_blank()
     )
   
+  if (!nrow(timeline)) p_timeline <- ggplot2::ggplot() + ggplot2::labs(title = "Нет дат для временной диаграммы") + ggplot2::theme_void()
   save_figure("fig1_timeline.png", p_timeline, height = 4.8, figures_dir = path_out)
   
   # 2. Векторы атак
@@ -237,7 +239,7 @@ plot_eda <- function(path_in = file.path(tempdir(), "spacecyber_processed"),
   p_vectors <- ranked_bars(
     db_vectors, vector,
     "2. Векторы атак",
-    "Количество инцидентов по распознанным векторам",
+    "Количество кандидатов по распознанным векторам",
     excluded_caption(n_unclassified_vector, n_total, "вектор не классифицирован"),
     n_total
   )
@@ -317,7 +319,7 @@ plot_eda <- function(path_in = file.path(tempdir(), "spacecyber_processed"),
     cli::cli_alert_info("Топ-10 по медиа-охвату:")
     print(utils::head(db_unrecognized, 10), n = 10, width = Inf)
   } else {
-    cli::cli_alert_success("Нераспознанных инцидентов не найдено")
+    cli::cli_alert_success("В итоговой выборке нет неизвестных целей и векторов; см. полный реестр проверки")
   }
   
   # 8. Финальная сводка
