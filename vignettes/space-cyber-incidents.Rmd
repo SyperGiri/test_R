@@ -1,21 +1,59 @@
 ---
-title: "База инцидентов ИБ в космических системах"
+title: "Начало работы с spacecyberincidents"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{База инцидентов ИБ в космических системах}
+  %\VignetteIndexEntry{Начало работы с spacecyberincidents}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r setup, include = FALSE}
-knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+Пакет предназначен для сбора и анализа открытых публикаций об инцидентах информационной безопасности в космических системах. Результат автоматического отбора — кандидаты для экспертной проверки.
+
+## Запуск без установки R
+
+Используйте Docker и скачанный репозиторий. Пошаговая инструкция для Windows и Linux приведена в [README](https://github.com/Pelmshk/space-cyber-incidents#readme). Режим `snapshot` использует сохранённый корпус, а `full` собирает новый срез. Результаты сохраняются в отдельный каталог на компьютере.
+
+## Установка пакета
+
+```{r, eval=FALSE}
+install.packages("remotes")
+remotes::install_github("Pelmshk/space-cyber-incidents", upgrade = "never")
+library(spacecyberincidents)
 ```
 
-Пакет `spacecyberincidents` содержит базу инцидентов ИБ в космических системах,
-собранную из OSINT-источников.
+## Демонстрационные данные
+
+Встроенные наборы в данной версии представляют собой небольшие искусственные примеры для знакомства со структурой данных. Они не являются подтверждёнными инцидентами и не используются для выводов исследования.
 
 ```{r}
 data(incidents_verified, package = "spacecyberincidents")
 str(incidents_verified)
-table(incidents_verified$segment)
 ```
+
+## Работа с опубликованным срезом
+
+Выполните из корня скачанного репозитория после установки пакета:
+
+```{r, eval=FALSE}
+audit <- spacecyberincidents::audit_snapshot("data/processed")
+print(audit$exports)
+spacecyberincidents::plot_eda("data/processed", "results/manual/figures")
+```
+
+## Сбор нового среза
+
+Следующие команды требуют интернета и создают отдельные файлы в `results/manual-full`. Для каждого нового сбора следует выбрать новый каталог.
+
+```{r, eval=FALSE}
+raw <- "results/manual-full/raw"
+processed <- "results/manual-full/processed"
+output <- "results/manual-full/output"
+spacecyberincidents::collect_osint(path_out = raw)
+corpus <- spacecyberincidents::parse_and_clean(raw, processed)
+spacecyberincidents::verify_merge_label(corpus, processed)
+spacecyberincidents::export_db(processed, output)
+spacecyberincidents::plot_eda(processed, file.path(output, "figures"))
+spacecyberincidents::audit_snapshot(processed)
+```
+
+Сбор не выполняется при установке пакета или построении этой документации.
