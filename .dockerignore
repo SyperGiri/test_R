@@ -1,0 +1,10 @@
+.git
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+.env
+.env.*
+results
+*.Rcheck
+*.tar.gz
