@@ -1,19 +1,44 @@
 ---
-title: "Executive Summary - Space Cyber Incidents"
-author: "Лаборатория РАДАР"
+title: "Space Cyber Incidents — краткие результаты"
+author:
+  - Ерхова Анастасия Алексеевна
+  - Иванов Данил Александрович
+  - Иванова Полина Александровна
+date: "2026"
 lang: ru
-format: html
+format:
+  html:
+    theme: cosmo
+    toc: true
+    number-sections: true
+    embed-resources: true
+execute:
+  echo: false
+  warning: false
+  message: false
 ---
 
 ```{r}
 #| include: false
-source("../R/07_audit_snapshot.R", encoding = "UTF-8")
-snapshot <- audit_snapshot("../data/processed")
+snapshot <- spacecyberincidents::audit_snapshot("../data/processed")
 ```
 
-В сохранённом срезе **`r snapshot$corpus_rows` публикаций** и **`r snapshot$candidate_rows` автоматически отобранных кластеров**. У `r snapshot$single_url` кластеров один URL, а у `r snapshot$missing_month` неизвестен месяц публикации.
+# Основные показатели
 
-Перед оценкой числа событий и динамики стоит проверить, какие кластеры описывают реальные инциденты в космических системах, и установить происхождение публикаций. Самые важные проверки для этого среза касаются морской классификации, записей с одним URL и полноты дат.
+| Показатель | Значение |
+|---|---:|
+| Публикаций в корпусе | `r snapshot$corpus_rows` |
+| Кандидатов для экспертной проверки | `r snapshot$candidate_rows` |
+| Кандидатов с одним URL | `r snapshot$single_url` |
+| Неизвестен месяц публикации | `r snapshot$missing_month` |
+| Физические события вне предметной области | `r snapshot$out_of_scope` |
 
-[Полный отчет](report.html)
+# Распределение по векторам
 
+![Векторы](../output/figures/fig2_vectors.png)
+
+# Вывод
+
+Автоматическая классификация сокращает объём материалов для ручного анализа. Для оценки реального количества инцидентов и приоритетов защиты необходима проверка связи события с космической системой, даты и происхождения сведений. Доли категорий характеризуют исследуемый корпус, а не вероятность атаки.
+
+[Полный отчёт](report.html)
