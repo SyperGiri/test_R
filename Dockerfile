@@ -1,12 +1,13 @@
-FROM rocker/verse:4.4
+FROM rocker/verse:4.4.3
 
-RUN install2.r --error \\
-    devtools roxygen2 testthat covr pkgdown rcmdcheck here \\
-    dplyr ggplot2 stringr DBI RSQLite httr2 tidyRSS digest arrow \\
-    knitr rmarkdown cli fs jsonlite lubridate purrr readr rlang rvest scales tibble tidyr
+WORKDIR /opt/project
+COPY . /opt/project
 
-COPY . /pkg
-WORKDIR /pkg
+# Install runtime dependencies declared in DESCRIPTION and the package itself.
+RUN install2.r --error remotes rmarkdown knitr && \
+    Rscript --vanilla -e 'remotes::install_local(".", dependencies = NA, upgrade = "never", build_vignettes = FALSE)' && \
+    Rscript --vanilla -e 'stopifnot(requireNamespace("spacecyberincidents", quietly = TRUE))' && \
+    quarto --version
 
-RUN R -e "roxygen2::roxygenise()" && \\
-    R -e "rcmdcheck::rcmdcheck(args = '--no-manual', error_on = 'warning')"
+ENTRYPOINT ["Rscript", "--vanilla", "/opt/project/scripts/run.R"]
+CMD ["snapshot", "/results"]
